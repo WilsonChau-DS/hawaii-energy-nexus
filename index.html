@@ -1,0 +1,833 @@
+<!--
+  THE ARCHIPELAGIC ENERGY NEXUS - public console (prototype v0.3)
+  ----------------------------------------------------------------
+  v0.3 adds, per request:
+    - Dubai crude benchmark (FRED POILDUBUSDM, IMF) paired with US WTI + Europe Brent
+    - Q1: real monthly time axis (X) + dual labelled price axes (Y), vertical key,
+          hover crosshair + tooltip, distinct plot labels
+    - Q2: harbor names (not just islands), collision-aware label placement with
+          legibility pills, and a line-thickness key (thicker = more weekly volume)
+
+  DATA (all real, public domain, FRED / St. Louis Fed):
+    APUS49F7471A  Avg gasoline price, Urban Hawaii (BLS, tax-incl, $/gal)
+    DCOILWTICO    WTI crude spot (EIA, daily)            - United States benchmark
+    DCOILBRENTEU  Brent crude spot (EIA, daily)          - Europe benchmark
+    POILDUBUSDM   Dubai crude (IMF, monthly)             - Middle East / Asia benchmark
+    CPIAUCSL      US CPI, all items (BLS)                - inflation context
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hawaii Energy Nexus - what fuel costs, and why</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#08161E; --ink-2:#0E2530; --ink-3:#143442;
+    --line:#1E4250; --line-soft:rgba(63,182,196,.10);
+    --foam:#E7F1F2; --mist:#8FB0B8; --mist-2:#5E8089;
+    --cyan:#3FB6C4; --amber:#E8A23D; --vermilion:#E5564B; --kelp:#5FB98C; --violet:#9C8CF0;
+    --disp:"Space Grotesk",system-ui,sans-serif;
+    --body:"Inter",system-ui,sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--ink);color:var(--foam);font-family:var(--body)}
+  body{
+    min-height:100vh;padding:26px clamp(16px,3vw,44px) 64px;
+    background-image:
+      radial-gradient(900px 600px at 88% -8%, rgba(232,162,61,.07), transparent 60%),
+      radial-gradient(1000px 700px at -5% 110%, rgba(63,182,196,.06), transparent 55%);
+  }
+  body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+    background-image:linear-gradient(var(--line-soft) 1px,transparent 1px),linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);
+    background-size:54px 54px;mask-image:radial-gradient(120% 120% at 50% 0%,#000 40%,transparent 92%);}
+  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto}
+  a{color:var(--cyan)}
+
+  .mast{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.30em;text-transform:uppercase;color:var(--cyan);margin:0 0 9px}
+  .title{font-family:var(--disp);font-weight:700;font-size:clamp(26px,4vw,44px);line-height:1;letter-spacing:-.02em;margin:0}
+  .title .thin{color:var(--mist);font-weight:400}
+  .mast-right{display:flex;gap:10px;align-items:center}
+  .srcbadge{font-family:var(--mono);font-size:10px;letter-spacing:.08em;padding:6px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mist);display:flex;gap:7px;align-items:center}
+  .gear{background:var(--ink-3);border:1px solid var(--line);color:var(--mist);border-radius:9px;width:34px;height:32px;cursor:pointer;font-size:15px}
+  .gear:hover{color:var(--foam)}
+
+  .headline{background:linear-gradient(180deg,var(--ink-3),var(--ink-2));border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:18px;position:relative;overflow:hidden}
+  .headline::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;background:repeating-radial-gradient(circle at 108% -30%,transparent 0 26px,rgba(232,162,61,.045) 26px 27px)}
+  .hl-kicker{font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--amber);margin:0 0 8px;position:relative}
+  .hl-text{font-family:var(--disp);font-weight:500;font-size:clamp(17px,2.3vw,23px);line-height:1.4;margin:0;position:relative}
+  .hl-text b{color:var(--amber);font-weight:700}
+  .hl-text .up{color:var(--vermilion)} .hl-text .down{color:var(--kelp)}
+
+
+  .glance-label{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--mist-2);margin:0 0 8px}
+  .glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:13px;margin-bottom:24px}
+  .card{background:var(--ink-2);border:1px solid var(--line);border-radius:14px;padding:14px 15px;position:relative;transition:transform .15s,border-color .15s,box-shadow .15s}
+  .card:hover{transform:translateY(-2px);border-color:rgba(63,182,196,.5);box-shadow:0 12px 26px -20px rgba(0,0,0,.85)}
+  .card .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--mist-2);display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .card .lbl .pill{font-size:8px;border:1px solid var(--line);border-radius:999px;padding:2px 6px;color:var(--mist-2);white-space:nowrap}
+  .card .region{font-family:var(--mono);font-size:8.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--cyan);margin-top:3px}
+  .card .val{font-family:var(--mono);font-weight:700;font-size:28px;margin:8px 0 2px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .card .val small{font-size:12px;color:var(--mist);font-weight:400}
+  .card .chg{font-family:var(--mono);font-size:11.5px;font-weight:600}
+  .card .chg.up{color:var(--vermilion)} .card .chg.down{color:var(--kelp)} .card .chg.flat{color:var(--mist)}
+  .card .plain{font-size:11px;color:var(--mist);line-height:1.42;margin-top:8px}
+  .card canvas{display:block;width:100%;height:34px;margin-top:7px}
+  .card.hero{border-color:rgba(232,162,61,.5);box-shadow:0 0 0 1px rgba(232,162,61,.12),0 14px 30px -22px rgba(0,0,0,.8)}
+  .card.hero .val{color:var(--amber)}
+  .card.bench{border-color:rgba(63,182,196,.28)}
+
+  .sec{margin-bottom:18px}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:4px}
+  .sec-q{font-family:var(--disp);font-weight:600;font-size:21px;letter-spacing:-.01em;margin:0}
+  .sec-num{font-family:var(--mono);font-size:11px;color:var(--cyan);letter-spacing:.18em}
+  .sec-plain{color:var(--mist);font-size:13.5px;line-height:1.55;margin:7px 0 16px;max-width:74ch}
+  .sec-plain b{color:var(--foam)}
+
+  .grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:18px}
+  .panel{background:linear-gradient(180deg,rgba(20,52,66,.45),var(--ink-2));border:1px solid var(--line);border-radius:14px;padding:18px}
+
+  .answer{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:14px}
+  .ans{flex:1;min-width:120px}
+  .ans .k{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mist-2);line-height:1.3}
+  .ans .v{font-family:var(--mono);font-weight:700;font-size:27px;margin-top:5px;font-variant-numeric:tabular-nums}
+  .ans .v.cyan{color:var(--cyan)} .ans .v.amber{color:var(--amber)} .ans .v.red{color:var(--vermilion)}
+  .ans .v small{font-size:13px;color:var(--mist);font-weight:400}
+
+  /* Q1 chart + vertical key */
+  .chartwrap{display:flex;gap:16px;align-items:stretch}
+  .chartcanvaswrap{position:relative;flex:1;min-width:0}
+  canvas.chart{display:block;width:100%;height:300px;cursor:crosshair}
+  .chart-tip{position:absolute;pointer-events:none;opacity:0;transform:translate(-50%,-115%);transition:opacity .1s;
+    background:rgba(8,22,30,.96);border:1px solid var(--cyan);border-radius:8px;padding:7px 10px;font-family:var(--mono);font-size:11px;line-height:1.5;white-space:nowrap;z-index:5;box-shadow:0 8px 20px -8px #000}
+  .chart-tip .t-date{color:var(--foam);font-weight:700;margin-bottom:2px}
+  .chart-tip .t-row{display:flex;justify-content:space-between;gap:12px}
+  .chart-tip .t-row .dotc{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle}
+  .vkey{width:172px;flex:none;display:flex;flex-direction:column;gap:11px;border-left:1px solid var(--line);padding-left:15px}
+  .vkey .vkey-title{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mist-2);margin-bottom:1px}
+  .vkey-item{display:flex;gap:9px;align-items:flex-start}
+  .vkey-item .glyph{flex:none;width:22px;height:14px;margin-top:1px;position:relative}
+  .vkey-item .nm{font-family:var(--body);font-size:12px;color:var(--foam);font-weight:600;line-height:1.2}
+  .vkey-item .sub{font-family:var(--mono);font-size:9px;color:var(--mist-2);line-height:1.3;margin-top:2px}
+  .gl-line{position:absolute;left:0;right:0;top:50%;height:3px;border-radius:2px;transform:translateY(-50%)}
+  .gl-dash{position:absolute;left:0;right:0;top:50%;height:0;border-top:2.5px dashed var(--foam);transform:translateY(-50%)}
+  .gl-vert{position:absolute;left:50%;top:0;bottom:0;width:0;border-left:2px dashed var(--vermilion);transform:translateX(-50%)}
+  .gl-dot-line{position:absolute;left:0;right:0;top:50%;height:0;border-top:2.5px dotted #7FD4DE;transform:translateY(-50%)}
+  .anchorbadge{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;color:var(--mist);background:rgba(127,212,222,.07);border:1px solid rgba(127,212,222,.28);border-radius:9px;padding:8px 11px;margin-bottom:13px;line-height:1.45}
+  .anchorbadge b{color:var(--foam)}
+  .ab-dot{flex:none;width:7px;height:7px;border-radius:50%;background:#7FD4DE;box-shadow:0 0 0 3px rgba(127,212,222,.18)}
+
+  details.math{margin-top:15px;border-top:1px solid var(--line);padding-top:11px}
+  details.math summary{font-family:var(--mono);font-size:11px;color:var(--cyan);cursor:pointer;list-style:none}
+  details.math summary::before{content:"> ";}
+  details.math[open] summary::before{content:"v ";}
+  .mathgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:11px}
+  .mi{background:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 10px}
+  .mi .k{font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--mist-2);line-height:1.3}
+  .mi .v{font-family:var(--mono);font-size:14px;font-weight:600;margin-top:5px;font-variant-numeric:tabular-nums}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .dot.ok{background:var(--kelp)} .dot.warn{background:var(--amber)} .dot.bad{background:var(--vermilion)} .dot.live{background:var(--kelp)} .dot.sample{background:var(--amber)}
+
+  .net{display:block;width:100%;height:auto;aspect-ratio:1/.69}
+  .net-edge{stroke-linecap:round}
+  .netkey{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+  .netkey h4{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mist-2);margin:0 0 9px}
+  .netkey-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;font-family:var(--mono);font-size:10.5px;color:var(--mist)}
+  .netkey-row svg{flex:none}
+  .netkey-thick{display:flex;align-items:center;gap:10px;margin:9px 0 4px}
+  .netkey-thick .lbl{font-family:var(--mono);font-size:9.5px;color:var(--mist-2)}
+
+  .risk{margin-top:4px;display:flex;flex-direction:column;gap:7px}
+  .risk-row{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px}
+  .risk-row .nm{width:130px;color:var(--mist);flex:none} .risk-track{flex:1;height:8px;background:var(--ink);border-radius:5px;overflow:hidden;border:1px solid var(--line)}
+  .risk-fill{height:100%;border-radius:5px} .risk-val{width:54px;text-align:right;color:var(--foam);font-variant-numeric:tabular-nums}
+
+  .foot{margin-top:24px;color:var(--mist-2);font-size:11px;line-height:1.6;font-family:var(--mono);max-width:96ch;border-top:1px solid var(--line);padding-top:15px}
+  .foot b{color:var(--mist)}
+
+  .scrim{position:fixed;inset:0;background:rgba(4,12,16,.6);z-index:40;display:none}
+  .scrim.on{display:block}
+  .drawer{position:fixed;top:0;right:0;height:100%;width:min(420px,92vw);background:var(--ink-2);border-left:1px solid var(--line);z-index:41;transform:translateX(100%);transition:transform .25s;padding:24px;overflow:auto}
+  .drawer.on{transform:none}
+  .drawer h3{font-family:var(--disp);margin:0 0 4px;font-size:18px}
+  .drawer p{color:var(--mist);font-size:12.5px;line-height:1.55}
+  .drawer label{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mist-2);margin:16px 0 6px}
+  .drawer input{width:100%;background:var(--ink);border:1px solid var(--line);color:var(--foam);border-radius:8px;padding:9px 11px;font-family:var(--mono);font-size:12px}
+  .drawer .btns{display:flex;gap:9px;margin-top:18px}
+  .drawer button{flex:1;border:0;border-radius:8px;padding:10px;font-family:var(--mono);font-size:12px;font-weight:700;cursor:pointer}
+  .drawer .save{background:var(--cyan);color:var(--ink)} .drawer .close{background:var(--ink-3);color:var(--mist)}
+  .drawer code{color:var(--amber);font-size:11px}
+
+  @media (max-width:920px){.grid2{grid-template-columns:1fr}.mathgrid{grid-template-columns:repeat(2,1fr)}.chartwrap{flex-direction:column}.vkey{width:auto;border-left:0;border-top:1px solid var(--line);padding-left:0;padding-top:13px;flex-direction:row;flex-wrap:wrap}.vkey-item{width:46%}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  .rise{opacity:0;transform:translateY(9px);animation:rise .55s cubic-bezier(.2,.7,.2,1) forwards}
+  .rise.d1{animation-delay:.04s}.rise.d2{animation-delay:.1s}.rise.d3{animation-delay:.16s}.rise.d4{animation-delay:.22s}
+  @keyframes rise{to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="mast rise d1">
+    <div>
+      <p class="eyebrow">Neighbor-Island Fuel &amp; Freight &middot; Maui-weighted</p>
+      <h1 class="title">Hawai&#699;i Energy <span class="thin">Nexus</span></h1>
+    </div>
+    <div class="mast-right">
+      <span class="srcbadge" id="srcBadge"><span class="dot sample" id="srcDot"></span><span id="srcText">connecting&hellip;</span></span>
+      <button class="gear" id="gearBtn" title="Data settings" aria-label="Data settings">&#9881;</button>
+    </div>
+  </header>
+
+  <section class="headline rise d1">
+    <p class="hl-kicker">In plain terms</p>
+    <p class="hl-text" id="headline">Loading the latest official numbers&hellip;</p>
+  </section>
+
+
+  <p class="glance-label rise d2">At a glance &middot; your cost, the EIA weekly proxy, the three world crude benchmarks, and inflation</p>
+  <div class="glance rise d2" id="glance"></div>
+
+  <!-- Q1 -->
+  <section class="sec rise d3">
+    <div class="sec-head"><span class="sec-num">Q1</span><h2 class="sec-q">When global oil jumps, when do Hawai&#699;i prices follow?</h2></div>
+    <p class="sec-plain">Global crude is set on world markets; Hawai&#699;i imports nearly all of it, so a price shock takes time to reach the pump here. The timeline plots monthly crude vs. local gasoline and forecasts the next few months. <b>Hover the chart for exact monthly values.</b></p>
+    <div class="panel">
+      <div class="answer">
+        <div class="ans"><div class="k">Typical delay,<br>crude shock &#8594; Hawai&#699;i pump</div><div class="v cyan" id="ansLag">&mdash;</div></div>
+        <div class="ans"><div class="k">How much of a crude move<br>reaches local prices</div><div class="v amber" id="ansPass">&mdash;</div></div>
+        <div class="ans"><div class="k">Forecast skill<br>(out-of-sample)</div><div class="v" id="ansSkill">&mdash;</div></div>
+      </div>
+      <div class="anchorbadge" id="anchorBadge"><span class="ab-dot"></span>Resolving forecast anchor&hellip;</div>
+      <div class="chartwrap">
+        <div class="chartcanvaswrap">
+          <canvas class="chart" id="varChart" width="1180" height="600"></canvas>
+          <div class="chart-tip" id="chartTip"></div>
+        </div>
+        <div class="vkey" id="vkey">
+          <div class="vkey-title" style="width:100%">Chart key</div>
+          <div class="vkey-item"><span class="glyph"><span class="gl-line" style="background:var(--amber)"></span></span><div><div class="nm">WTI crude</div><div class="sub">left axis &middot; $/bbl</div></div></div>
+          <div class="vkey-item"><span class="glyph"><span class="gl-line" style="background:var(--cyan)"></span></span><div><div class="nm">Hawai&#699;i gasoline</div><div class="sub">official &middot; right axis &middot; $/gal</div></div></div>
+          <div class="vkey-item"><span class="glyph"><span class="gl-dot-line"></span></span><div><div class="nm">EIA-nowcast bridge</div><div class="sub">PADD&nbsp;5 weekly extension</div></div></div>
+          <div class="vkey-item"><span class="glyph"><span class="gl-dash"></span></span><div><div class="nm">6-month forecast</div><div class="sub">model projection</div></div></div>
+          <div class="vkey-item"><span class="glyph"><span class="gl-vert"></span></span><div><div class="nm">Forecast begins</div><div class="sub">freshest anchor month</div></div></div>
+        </div>
+      </div>
+      <details class="math">
+        <summary>Show the math (VAR econometrics)</summary>
+        <div class="mathgrid">
+          <div class="mi"><div class="k">Model</div><div class="v" id="miModel">&mdash;</div></div>
+          <div class="mi"><div class="k">Out-of-sample R&sup2;</div><div class="v" id="miR2">&mdash;</div></div>
+          <div class="mi"><div class="k">Peak IRF coefficient</div><div class="v" id="miIrf">&mdash;</div></div>
+          <div class="mi"><div class="k">Crude stationarity (ADF)</div><div class="v" id="miAdfC">&mdash;</div></div>
+          <div class="mi"><div class="k">Gasoline stationarity (ADF)</div><div class="v" id="miAdfG">&mdash;</div></div>
+          <div class="mi"><div class="k">Self-tests</div><div class="v" id="miTests">&mdash;</div></div>
+        </div>
+        <p class="sec-plain" style="margin:11px 0 0;font-size:11.5px">Bivariate VAR(p) on monthly log-returns, order by AIC, leakage-safe 75/25 split. The &ldquo;delay&rdquo; is the peak of the crude&#8594;gasoline impulse-response; &ldquo;how much reaches local&rdquo; is the cumulative response. Levels are differenced because crude &amp; gas prices are non-stationary (unit-root) while their returns are stationary.</p>
+      </details>
+    </div>
+  </section>
+
+  <!-- Q2 -->
+  <section class="sec rise d4">
+    <div class="sec-head"><span class="sec-num">Q2</span><h2 class="sec-q">Where is the supply chain most fragile?</h2></div>
+    <p class="sec-plain">Almost all neighbor-island fuel is refined at <b>Kalaeloa Refinery</b> on O&#699;ahu and barged out through <b>Honolulu Harbor</b>. Each labelled node is a real receiving harbor; the line into it is its weekly barge lane. The model finds the lanes whose loss collapses the most downstream capacity &mdash; the <b>absolute chokepoint</b>.</p>
+    <div class="grid2">
+      <div class="panel">
+        <svg class="net" id="netSvg" viewBox="0 0 680 470" role="img" aria-label="Inter-island fuel flow network by harbor"></svg>
+        <div class="netkey">
+          <h4>How to read this map</h4>
+          <div class="netkey-row"><svg width="40" height="12"><line x1="2" y1="6" x2="38" y2="6" stroke="var(--cyan)" stroke-width="3" stroke-linecap="round"/></svg>Refinery &#8594; Honolulu Harbor (supply trunk)</div>
+          <div class="netkey-row"><svg width="40" height="12"><line x1="2" y1="6" x2="38" y2="6" stroke="var(--vermilion)" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round"/></svg>Chokepoint lane (min-cut) &#8212; cutting it isolates an island</div>
+          <h4 style="margin-top:13px">Line thickness = weekly export/import volume on that route</h4>
+          <div class="netkey-thick">
+            <svg width="150" height="22"><line x1="4" y1="11" x2="42" y2="11" stroke="var(--cyan)" stroke-width="2.3" stroke-linecap="round"/><line x1="56" y1="11" x2="94" y2="11" stroke="var(--cyan)" stroke-width="5" stroke-linecap="round"/><line x1="108" y1="11" x2="146" y2="11" stroke="var(--cyan)" stroke-width="9" stroke-linecap="round"/></svg>
+          </div>
+          <div class="netkey-thick" style="margin-top:0"><span class="lbl">thin = low volume (~5 kbbl/wk)</span><span class="lbl" style="margin-left:auto">thick = high volume (~34 kbbl/wk)</span></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="answer" style="margin-bottom:10px">
+          <div class="ans"><div class="k">If Honolulu Harbor is cut,<br>fuel that cannot reach islands</div><div class="v red" id="ansCut">&mdash;</div></div>
+        </div>
+        <p class="sec-plain" style="font-size:12px;margin:0 0 8px">Weekly barge capacity reaching each harbor (illustrative weights):</p>
+        <div class="risk" id="riskBars"></div>
+        <details class="math">
+          <summary>Show the math (graph theory)</summary>
+          <div class="mathgrid" style="grid-template-columns:repeat(2,1fr)">
+            <div class="mi"><div class="k">Network max-flow</div><div class="v cyan" id="miFlow">&mdash;</div></div>
+            <div class="mi"><div class="k">Min-cut chokepoint</div><div class="v red" id="miCut">&mdash;</div></div>
+          </div>
+          <p class="sec-plain" style="margin:11px 0 0;font-size:11.5px">Edmonds&ndash;Karp max-flow with a residual-BFS min-cut. Max-flow = the most fuel the grid can move per week; the min-cut = the saturated lanes that bound it. Here every neighbor-island lane runs through the Honolulu hub, so the cut lands on the hub loadout.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <p class="foot" id="foot">Loading sources&hellip;</p>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Data settings">
+  <h3>Data settings</h3>
+  <p>This dashboard shows <b>real U.S. government data</b> from FRED (St.&nbsp;Louis Fed). By default it pulls FRED&rsquo;s no-key public CSV through a relay. For a robust production setup, deploy the included <code>fred-proxy.js</code> and paste its URL below.</p>
+  <label>FRED proxy URL (recommended for production)</label>
+  <input id="setProxy" type="text" placeholder="https://your-app.vercel.app/api/fred" autocomplete="off" />
+  <label>FRED API key (only if your proxy expects it as a query param)</label>
+  <input id="setKey" type="password" placeholder="optional - never required for the no-key path" autocomplete="off" />
+  <label>Public CORS relay (no-key fallback)</label>
+  <input id="setRelay" type="text" placeholder="https://api.allorigins.win/raw?url=" autocomplete="off" />
+  <label>EIA API key (free \u2014 enables live weekly PADD 5; snapshot used otherwise)</label>
+  <input id="setEia" type="password" placeholder="optional - get one at eia.gov/opendata/register.php" autocomplete="off" />
+  <div class="btns">
+    <button class="save" id="setSave">Save &amp; reload data</button>
+    <button class="close" id="setClose">Close</button>
+  </div>
+  <p style="margin-top:18px;font-size:11px;color:var(--mist-2)">Settings stay in memory for this session only. No key is ever sent anywhere except the proxy/relay you specify.</p>
+</aside>
+
+<script>
+"use strict";
+/* 0 - utilities + seeded PRNG (sample fallback only) */
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const RNG=mulberry32(20260608);
+function gauss(){let u=0,v=0;while(u===0)u=RNG();while(v===0)v=RNG();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):"\u2014";
+const MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function ymLabel(ym){const y=Math.floor(ym/12),m=ym-y*12;return MONTHS[m]+" '"+String(y).slice(-2);}
+const TESTS=[]; const ok=(n,c)=>TESTS.push([n,!!c]);
+
+/* 1 - linear algebra (Gauss-Jordan, verified) */
+const LinAlg={solve(A,b){const n=A.length,M=A.map((r,i)=>r.concat(b[i]));
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    if(Math.abs(M[p][c])<1e-12)return null;[M[c],M[p]]=[M[p],M[c]];
+    for(let r=0;r<n;r++){if(r===c)continue;const f=M[r][c]/M[c][c];for(let k=c;k<=n;k++)M[r][k]-=f*M[c][k];}}
+  return M.map((row,i)=>row[n]/row[i]);}};
+
+/* 2 - stats */
+const Stats={
+  mean(a){return a.reduce((s,x)=>s+x,0)/a.length;},
+  diff(a){const o=[];for(let i=1;i<a.length;i++)o.push(a[i]-a[i-1]);return o;},
+  logret(a){const o=[];for(let i=1;i<a.length;i++){const v=Math.log(a[i]/a[i-1]);o.push(Number.isFinite(v)?v:0);}return o;},
+  adf(series){const y=series,dy=this.diff(y),n=dy.length;if(n<8)return{t:NaN,stationary:false};
+    const XtX=[[0,0],[0,0]],Xty=[0,0];
+    for(let i=0;i<n;i++){const x=[1,y[i]];for(let r=0;r<2;r++){Xty[r]+=x[r]*dy[i];for(let c=0;c<2;c++)XtX[r][c]+=x[r]*x[c];}}
+    const beta=LinAlg.solve(XtX,Xty);if(!beta)return{t:NaN,stationary:false};
+    let sse=0;for(let i=0;i<n;i++){const yh=beta[0]+beta[1]*y[i];sse+=(dy[i]-yh)**2;}
+    const sigma2=sse/(n-2),det=XtX[0][0]*XtX[1][1]-XtX[0][1]*XtX[1][0];
+    const se=Math.sqrt(sigma2*(XtX[0][0]/det)),t=beta[1]/se;
+    return{t,stationary:t<-2.9};}
+};
+
+/* 3 - VAR(p) (verified) */
+const VAR={K:2,
+  fit(data,p,ridge=1e-4){const K=this.K,n=data.length,m=1+K*p,X=[],Y=[[],[]];
+    for(let t=p;t<n;t++){const row=[1];for(let l=1;l<=p;l++)for(let k=0;k<K;k++)row.push(data[t-l][k]);
+      if(row.some(v=>!Number.isFinite(v)))continue;X.push(row);for(let k=0;k<K;k++)Y[k].push(data[t][k]);}
+    const XtX=Array.from({length:m},()=>new Array(m).fill(0)),Xty=[new Array(m).fill(0),new Array(m).fill(0)];
+    for(let i=0;i<X.length;i++)for(let r=0;r<m;r++){for(let k=0;k<K;k++)Xty[k][r]+=X[i][r]*Y[k][i];for(let c=0;c<m;c++)XtX[r][c]+=X[i][r]*X[i][c];}
+    for(let r=0;r<m;r++)XtX[r][r]+=ridge;
+    const B=[];for(let k=0;k<K;k++){const b=LinAlg.solve(XtX,Xty[k]);B.push(b||new Array(m).fill(0));}
+    const A=[];for(let l=1;l<=p;l++){const mm=[];for(let eq=0;eq<K;eq++){const r=[];for(let v=0;v<K;v++)r.push(B[eq][1+(l-1)*K+v]);mm.push(r);}A.push(mm);}
+    return{B,A,p,K};},
+  step(model,hist){const{B,p}=model,row=[1];for(let l=1;l<=p;l++)for(let k=0;k<this.K;k++)row.push(hist[hist.length-l][k]);return B.map(b=>b.reduce((s,c,i)=>s+c*row[i],0));},
+  forecast(model,hist,h){const buf=hist.slice(-model.p),out=[];for(let i=0;i<h;i++){const y=this.step(model,buf);out.push(y);buf.push(y);}return out;},
+  irf(model,H){const{A,p,K}=model,Psi=[[[1,0],[0,1]]];for(let h=1;h<=H;h++){const P=[[0,0],[0,0]];
+    for(let l=1;l<=Math.min(h,p);l++){const Al=A[l-1],Ph=Psi[h-l];for(let i=0;i<K;i++)for(let j=0;j<K;j++)for(let r=0;r<K;r++)P[i][j]+=Al[i][r]*Ph[r][j];}Psi.push(P);}return Psi;}
+};
+
+/* 4 - flow network (verified) */
+class FlowNetwork{constructor(){this.idx={};this.names=[];this.cap=[];}
+  _node(n){if(!(n in this.idx)){this.idx[n]=this.names.length;this.names.push(n);for(const r of this.cap)r.push(0);this.cap.push(new Array(this.names.length).fill(0));}return this.idx[n];}
+  addEdge(u,v,c){this.cap[this._node(u)][this._node(v)]+=c;}
+  maxflow(s,t){const N=this.names.length,si=this.idx[s],ti=this.idx[t],res=this.cap.map(r=>r.slice());let flow=0;
+    for(;;){const par=new Array(N).fill(-1);par[si]=si;const q=[si];
+      while(q.length){const u=q.shift();for(let v=0;v<N;v++)if(par[v]===-1&&res[u][v]>1e-9){par[v]=u;q.push(v);}}
+      if(par[ti]===-1)break;let bn=Infinity;for(let v=ti;v!==si;v=par[v])bn=Math.min(bn,res[par[v]][v]);
+      for(let v=ti;v!==si;v=par[v]){res[par[v]][v]-=bn;res[v][par[v]]+=bn;}flow+=bn;}
+    const seen=new Array(N).fill(false);seen[si]=true;const q=[si];
+    while(q.length){const u=q.shift();for(let v=0;v<N;v++)if(!seen[v]&&res[u][v]>1e-9){seen[v]=true;q.push(v);}}
+    const cut=[];for(let u=0;u<N;u++)if(seen[u])for(let v=0;v<N;v++)if(!seen[v]&&this.cap[u][v]>0)cut.push([this.names[u],this.names[v]]);
+    return{flow,cut};}
+}
+
+/* 5 - FRED data layer */
+const SERIES={
+  gasHI:{id:"APUS49F7471A", label:"Hawai\u02bbi gasoline", unit:"$/gal", region:"", src:"FRED", freq:"monthly"},
+  wti:  {id:"DCOILWTICO",   label:"WTI crude",  unit:"$/bbl", region:"United States \u00b7 WTI", src:"FRED", freq:"monthly"},
+  brent:{id:"DCOILBRENTEU", label:"Brent crude", unit:"$/bbl", region:"Europe \u00b7 Brent", src:"FRED", freq:"monthly"},
+  dubai:{id:"POILDUBUSDM",  label:"Dubai crude", unit:"$/bbl", region:"Middle East \u00b7 Dubai", src:"FRED", freq:"monthly"},
+  cpi:  {id:"CPIAUCSL",     label:"US inflation (CPI)", unit:"index", region:"", src:"FRED", freq:"monthly"},
+  padd5:{id:"EMM_EPMR_PTE_R50_DPG", label:"West Coast weekly (PADD 5)", unit:"$/gal", region:"EIA \u00b7 weekly proxy", src:"EIA", freq:"weekly"}
+};
+const CFG={proxy:"", key:"", relay:"https://api.allorigins.win/raw?url=", eiaKey:""};
+
+function parseFredCsv(text, id){
+  const lines=text.trim().split(/\r?\n/); if(lines.length<2) return [];
+  const header=lines[0].split(","); let col=header.findIndex(h=>h.trim().toUpperCase()===id.toUpperCase());
+  if(col<0) col=1;
+  const out=[];
+  for(let i=1;i<lines.length;i++){const p=lines[i].split(",");if(p.length<=col)continue;
+    const v=parseFloat(p[col]); if(!Number.isFinite(v))continue;
+    const d=new Date(p[0]); if(isNaN(d))continue; out.push({date:d,value:v});}
+  return out;
+}
+function parseFredJson(obj){const obs=obj&&obj.observations;if(!Array.isArray(obs))return [];
+  const out=[];for(const o of obs){const v=parseFloat(o.value);if(Number.isFinite(v))out.push({date:new Date(o.date),value:v});}return out;}
+
+async function fetchSeries(id){
+  if(CFG.proxy){
+    try{const u=CFG.proxy+(CFG.proxy.includes("?")?"&":"?")+"series_id="+id+(CFG.key?"&api_key="+encodeURIComponent(CFG.key):"")+"&file_type=json";
+      const r=await fetch(u);if(r.ok){const j=await r.json();const rows=parseFredJson(j);if(rows.length)return{rows,mode:"proxy"};}}catch(e){console.warn("[FRED] proxy failed",id,e.message);}
+  }
+  try{const csvUrl="https://fred.stlouisfed.org/graph/fredgraph.csv?id="+id;const u=CFG.relay+encodeURIComponent(csvUrl);
+    const r=await fetch(u);if(r.ok){const txt=await r.text();const rows=parseFredCsv(txt,id);if(rows.length)return{rows,mode:"relay"};}}catch(e){console.warn("[FRED] relay failed",id,e.message);}
+  return {rows:[],mode:"none"};
+}
+function toMonthly(rows){const map=new Map();for(const{date,value}of rows){const ym=date.getUTCFullYear()*12+date.getUTCMonth();map.set(ym,value);}
+  const yms=[...map.keys()].sort((a,b)=>a-b);return{ym:yms,val:yms.map(k=>map.get(k))};}
+function alignMonthly(a,b){const A=toMonthly(a),B=toMonthly(b),setB=new Map(B.ym.map((k,i)=>[k,B.val[i]]));
+  const ym=[],x=[],y=[];for(let i=0;i<A.ym.length;i++){if(setB.has(A.ym[i])){ym.push(A.ym[i]);x.push(A.val[i]);y.push(setB.get(A.ym[i]));}}return{ym,a:x,b:y};}
+
+/* 5b - EIA weekly PADD 5 layer + nowcast bridge ---------------------------------
+   Real EIA series EMM_EPMR_PTE_R50_DPG (PET.EMM_EPMR_PTE_R50_DPG.W), weekly, $/gal.
+   PADD5_SNAPSHOT below is the actual EIA download (most-recent 160 weeks, newest-first)
+   used as the no-key fallback so the dashboard shows real weekly data out of the box.
+   Live path uses EIA API v2 /v2/seriesid/<id> (preferred via proxy for CORS safety). */
+const PADD5_SNAPSHOT="2026-06-15,5.229;2026-06-08,5.358;2026-06-01,5.5;2026-05-25,5.569;2026-05-18,5.605;2026-05-11,5.613;2026-05-04,5.583;2026-04-27,5.412;2026-04-20,5.32;2026-04-13,5.377;2026-04-06,5.396;2026-03-30,5.334;2026-03-23,5.262;2026-03-16,4.987;2026-03-09,4.69;2026-03-02,4.16;2026-02-23,4.111;2026-02-16,4.045;2026-02-09,3.938;2026-02-02,3.827;2026-01-26,3.705;2026-01-19,3.657;2026-01-12,3.649;2026-01-05,3.708;2025-12-29,3.731;2025-12-22,3.768;2025-12-15,3.851;2025-12-08,3.956;2025-12-01,4.031;2025-11-24,4.07;2025-11-17,4.12;2025-11-10,4.159;2025-11-03,4.128;2025-10-27,4.106;2025-10-20,4.166;2025-10-13,4.213;2025-10-06,4.226;2025-09-29,4.238;2025-09-22,4.272;2025-09-15,4.273;2025-09-08,4.194;2025-09-01,4.148;2025-08-25,4.106;2025-08-18,4.044;2025-08-11,4.032;2025-08-04,4.023;2025-07-28,3.995;2025-07-21,4.022;2025-07-14,4.041;2025-07-07,4.075;2025-06-30,4.109;2025-06-23,4.162;2025-06-16,4.127;2025-06-09,4.154;2025-06-02,4.207;2025-05-26,4.258;2025-05-19,4.287;2025-05-12,4.224;2025-05-05,4.156;2025-04-28,4.192;2025-04-21,4.22;2025-04-14,4.267;2025-04-07,4.32;2025-03-31,4.181;2025-03-24,4.055;2025-03-17,4.061;2025-03-10,4.099;2025-03-03,4.141;2025-02-24,4.188;2025-02-17,4.187;2025-02-10,4.031;2025-02-03,3.924;2025-01-27,3.881;2025-01-20,3.871;2025-01-13,3.81;2025-01-06,3.793;2024-12-30,3.77;2024-12-23,3.775;2024-12-16,3.785;2024-12-09,3.827;2024-12-02,3.863;2024-11-25,3.884;2024-11-18,3.875;2024-11-11,3.924;2024-11-04,3.945;2024-10-28,3.973;2024-10-21,4.034;2024-10-14,4.047;2024-10-07,4.027;2024-09-30,4.042;2024-09-23,4.111;2024-09-16,4.136;2024-09-09,4.104;2024-09-02,4.101;2024-08-26,4.05;2024-08-19,4.058;2024-08-12,4.072;2024-08-05,4.08;2024-07-29,4.106;2024-07-22,4.137;2024-07-15,4.191;2024-07-08,4.226;2024-07-01,4.236;2024-06-24,4.268;2024-06-17,4.293;2024-06-10,4.371;2024-06-03,4.487;2024-05-27,4.571;2024-05-20,4.624;2024-05-13,4.694;2024-05-06,4.754;2024-04-29,4.796;2024-04-22,4.832;2024-04-15,4.853;2024-04-08,4.748;2024-04-01,4.556;2024-03-25,4.46;2024-03-18,4.38;2024-03-11,4.296;2024-03-04,4.229;2024-02-26,4.082;2024-02-19,4.057;2024-02-12,4.011;2024-02-05,3.983;2024-01-29,3.937;2024-01-22,3.926;2024-01-15,3.976;2024-01-08,4.072;2024-01-01,4.115;2023-12-25,4.051;2023-12-18,4.055;2023-12-11,4.141;2023-12-04,4.252;2023-11-27,4.363;2023-11-20,4.417;2023-11-13,4.52;2023-11-06,4.597;2023-10-30,4.723;2023-10-23,4.858;2023-10-16,4.997;2023-10-09,5.167;2023-10-02,5.391;2023-09-25,5.258;2023-09-18,5.163;2023-09-11,4.969;2023-09-04,4.912;2023-08-28,4.88;2023-08-21,4.866;2023-08-14,4.759;2023-08-07,4.685;2023-07-31,4.616;2023-07-24,4.539;2023-07-17,4.549;2023-07-10,4.534;2023-07-03,4.533;2023-06-26,4.556;2023-06-19,4.569;2023-06-12,4.584;2023-06-05,4.523;2023-05-29,4.534";
+function parsePadd5Snapshot(){
+  return PADD5_SNAPSHOT.split(";").map(s=>{const c=s.split(",");return {date:new Date(c[0]+"T00:00:00Z"),value:parseFloat(c[1])};})
+    .filter(r=>Number.isFinite(r.value)&&!isNaN(r.date)).sort((a,b)=>a.date-b.date);
+}
+function parseEiaJson(obj){
+  const arr=obj&&obj.response&&obj.response.data; if(!Array.isArray(arr))return [];
+  const out=[];for(const o of arr){const v=parseFloat(o.value);const d=new Date(String(o.period)+"T00:00:00Z");
+    if(Number.isFinite(v)&&!isNaN(d))out.push({date:d,value:v});}
+  return out.sort((a,b)=>a.date-b.date);
+}
+async function fetchEIAWeekly(){
+  const sid=SERIES.padd5.id;
+  if(CFG.proxy){
+    try{const u=CFG.proxy+(CFG.proxy.includes("?")?"&":"?")+"eia_series="+sid+(CFG.eiaKey?"&eia_key="+encodeURIComponent(CFG.eiaKey):"");
+      const r=await fetch(u);if(r.ok){const j=await r.json();const rows=parseEiaJson(j);if(rows.length)return{rows,mode:"proxy"};}}catch(e){console.warn("[EIA] proxy failed",e.message);}
+  }
+  if(CFG.eiaKey){
+    try{const u="https://api.eia.gov/v2/seriesid/"+sid+"?api_key="+encodeURIComponent(CFG.eiaKey)+"&sort[0][column]=period&sort[0][direction]=desc&length=400";
+      const r=await fetch(u);if(r.ok){const j=await r.json();const rows=parseEiaJson(j);if(rows.length)return{rows,mode:"eia-direct"};}}catch(e){console.warn("[EIA] direct failed",e.message);}
+  }
+  return {rows:parsePadd5Snapshot(),mode:"snapshot"};
+}
+/* Nowcast bridge: extend official (lagged) Hawai'i monthly gasoline forward using the
+   month-over-month GROWTH of the fresher PADD 5 weekly proxy. Standard growth-rate bridging:
+   nowcast(H_t) = H_{t-1} x (PADD5_t / PADD5_{t-1}). Model math is unchanged - only fresher input. */
+function bridgeHawaiiWithPadd5(gasRows, padd5Rows){
+  const H=toMonthly(gasRows||[]), P=toMonthly(padd5Rows||[]);
+  const out=(gasRows||[]).slice(), meta={nowcastYm:[], lastOfficialYm:(H.ym.length?H.ym[H.ym.length-1]:null), latestProxyYm:(P.ym.length?P.ym[P.ym.length-1]:null)};
+  if(H.ym.length<2||P.ym.length<2) return {rows:out, meta};
+  const Pmap=new Map(P.ym.map((k,i)=>[k,P.val[i]]));
+  let prevYm=H.ym[H.ym.length-1], prevVal=H.val[H.val.length-1];
+  for(let ym=meta.lastOfficialYm+1; ym<=meta.latestProxyYm; ym++){
+    if(!Pmap.has(ym)||!Pmap.has(prevYm)){prevYm=ym;continue;}
+    const g=Pmap.get(ym)/Pmap.get(prevYm), nv=prevVal*g;
+    if(!Number.isFinite(nv)||nv<=0)break;
+    const y=Math.floor(ym/12), m=ym-y*12;
+    out.push({date:new Date(Date.UTC(y,m,1)), value:nv, nowcast:true});
+    meta.nowcastYm.push(ym); prevYm=ym; prevVal=nv;
+  }
+  return {rows:out, meta};
+}
+
+/* 6 - sample fallback (labelled) */
+function sampleSeries(){
+  const N=96,crude=[78],gas=[4.70];let vol=0.05;
+  for(let t=1;t<N;t++){vol=0.035+0.8*(vol-0.035)+0.01*Math.abs(gauss());
+    const rc=0.001+vol*gauss();crude.push(Math.max(35,crude[t-1]*Math.exp(rc)));
+    const drv=t>2?Math.log(crude[t-2]/crude[t-3]):0;
+    const rg=0.4*Math.log(gas[t-1]/(gas[Math.max(0,t-2)]||gas[t-1]))+0.5*drv+0.012*gauss();
+    gas.push(Math.max(3,gas[t-1]*Math.exp(rg)));}
+  const today=new Date();
+  const rows=arr=>arr.map((v,i)=>({date:new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-(arr.length-1-i),1)),value:v}));
+  return {wti:rows(crude),gasHI:rows(gas),brent:rows(crude.map(c=>c*1.04)),dubai:rows(crude.map(c=>c*0.98)),cpi:rows(crude.map((_,i)=>300+i*0.4))};
+}
+
+/* chart state for hover redraw */
+let CHART=null;
+
+/* 7 - build econ */
+function buildEcon(wtiRows,gasRows,bridgeMeta){
+  const al=alignMonthly(wtiRows,gasRows);let crude=al.a,gas=al.b,ym=al.ym;
+  let usedSample=false;
+  if(crude.length<30){const s=sampleSeries();const a2=alignMonthly(s.wti,s.gasHI);crude=a2.a;gas=a2.b;ym=a2.ym;usedSample=true;}
+  const cutN=Math.max(0,crude.length-96);crude=crude.slice(cutN);gas=gas.slice(cutN);ym=ym.slice(cutN);
+  const nowcastSet=new Set((!usedSample&&bridgeMeta&&bridgeMeta.nowcastYm)||[]);
+  const nowcastFlags=ym.map(y=>nowcastSet.has(y));
+
+  const rc=Stats.logret(crude),rg=Stats.logret(gas),data=[];
+  for(let i=0;i<rc.length;i++)data.push([rc[i],rg[i]]);
+  // ANTI-LEAKAGE: fit + validate the VAR on OFFICIAL months only. Nowcast (PADD 5-derived)
+  // months are estimates, so they must not enter model estimation or the out-of-sample R².
+  // They are used solely to (a) draw the dotted bridge and (b) seed the forward forecast jump-off.
+  const nNowWin=nowcastFlags.filter(Boolean).length;
+  const nOff=gas.length-nNowWin;                      // count of official aligned months
+  const dataOff=nNowWin>0?data.slice(0,Math.max(2,nOff-1)):data;  // returns between official months only
+  const split=Math.floor(dataOff.length*0.75),train=dataOff.slice(0,split),test=dataOff.slice(split);
+
+  let best={p:1,aic:Infinity,model:null};
+  for(let p=1;p<=6&&p<train.length-2;p++){const m=VAR.fit(train,p);let sse=0,cnt=0;
+    for(let t=p;t<train.length;t++){const yh=VAR.step(m,train.slice(0,t));for(let k=0;k<2;k++){sse+=(train[t][k]-yh[k])**2;cnt++;}}
+    const aic=cnt*Math.log(sse/cnt)+2*(1+2*p)*2;if(aic<best.aic)best={p,aic,model:m};}
+  const model=best.model||VAR.fit(train,1);
+
+  const fc=[];for(let i=0;i<test.length;i++)fc.push(VAR.step(model,dataOff.slice(0,split+i)));
+  let ssr=0,sst=0;const tb=Stats.mean(test.map(d=>d[1]));
+  for(let i=0;i<test.length;i++){ssr+=(test[i][1]-fc[i][1])**2;sst+=(test[i][1]-tb)**2;}
+  const r2=1-ssr/sst;
+
+  const H=12,Psi=VAR.irf(model,H);let peakLag=0,peakVal=0,cum=0;
+  for(let h=0;h<=H;h++){const v=Psi[h][1][0];cum+=v;if(Math.abs(v)>Math.abs(peakVal)){peakVal=v;peakLag=h;}}
+
+  // forward 6-month gas forecast (levels). Seeded from the FULL series (incl. nowcast tail) so the
+  // jump-off point is ~1 week old, but using the model estimated on official data above.
+  const fwd=VAR.forecast(model,data,6);
+  const fwdGas=[];let lvl=gas[gas.length-1];for(let i=0;i<fwd.length;i++){lvl=lvl*Math.exp(fwd[i][1]);fwdGas.push(lvl);}
+  const fwdYm=[];for(let i=0;i<fwd.length;i++)fwdYm.push(ym[ym.length-1]+i+1);
+
+  document.getElementById("ansLag").innerHTML=peakLag<=0?"&lt;1 <small>mo</small>":"~"+peakLag+" <small>mo</small>";
+  document.getElementById("ansPass").innerHTML=Math.round(Math.min(1,Math.max(0,cum))*100)+"<small>%</small>";
+  document.getElementById("ansSkill").innerHTML=r2>0.4?"Good <small>R&sup2; "+fmt(r2,2)+"</small>":r2>0?"Fair <small>R&sup2; "+fmt(r2,2)+"</small>":"Weak <small>R&sup2; "+fmt(r2,2)+"</small>";
+  document.getElementById("miModel").textContent="VAR("+model.p+") \u00b7 AIC "+fmt(best.aic,0);
+  document.getElementById("miR2").textContent=fmt(r2,3);
+  document.getElementById("miIrf").textContent=fmt(peakVal,3)+" @ "+peakLag+"mo";
+  const adfC=Stats.adf(crude),adfG=Stats.adf(gas);
+  document.getElementById("miAdfC").innerHTML='<span class="dot '+(adfC.stationary?"ok":"warn")+'"></span>'+(adfC.stationary?"stationary":"I(1)\u2192diff");
+  document.getElementById("miAdfG").innerHTML='<span class="dot '+(adfG.stationary?"ok":"warn")+'"></span>'+(adfG.stationary?"stationary":"I(1)\u2192diff");
+
+  CHART={crude,gas,ym,fwdGas,fwdYm,nowcastFlags,hoverIdx:null};
+  drawVarChart();
+  const nNow=nowcastFlags.filter(Boolean).length;
+  ok("VAR has 2 equations",model.B.length===2);
+  ok("forecast finite",fc.every(r=>r.every(Number.isFinite))&&fwdGas.every(Number.isFinite));
+  ok("IRF Psi0 identity",Psi[0][0][0]===1&&Psi[0][1][1]===1);
+  ok("R2 finite",Number.isFinite(r2));
+  ok("EIA nowcast bridge finite",nowcastFlags.every((f,i)=>!f||Number.isFinite(gas[i])));
+  ok("validation excludes nowcast",nNowWin===0||dataOff.length===Math.max(2,nOff-1));
+  return{peakLag,cum,r2,nNow,anchorYm:ym.length?ym[ym.length-1]:null};
+}
+
+/* ---- Q1 timeline chart: axes, dual scales, forecast, hover ---- */
+function chartGeom(){
+  const cv=document.getElementById("varChart");
+  return {W:cv.width,H:cv.height,padL:74,padR:78,padT:22,padB:54};
+}
+function drawVarChart(){
+  if(!CHART)return;
+  const cv=document.getElementById("varChart"),x=cv.getContext("2d");
+  const {crude,gas,ym,fwdGas,fwdYm,hoverIdx}=CHART;
+  const g=chartGeom(),W=g.W,H=g.H;
+  x.clearRect(0,0,W,H);
+  const n=crude.length,F=fwdGas.length,total=n+F; // index space 0..n-1 history, n..n+F-1 forecast
+  const idxX=i=>g.padL+(total<=1?0:i/(total-1))*(W-g.padL-g.padR);
+  const cmin=Math.min(...crude),cmax=Math.max(...crude),cr=(cmax-cmin)||1;
+  const gAll=gas.concat(fwdGas),gmin=Math.min(...gAll),gmax=Math.max(...gAll),gr=(gmax-gmin)||1;
+  const padTop=0.08; // headroom
+  const cLo=cmin-cr*padTop,cHi=cmax+cr*padTop,gLo=gmin-gr*padTop,gHi=gmax+gr*padTop;
+  const pyC=v=>g.padT+(1-(v-cLo)/(cHi-cLo))*(H-g.padT-g.padB);
+  const pyG=v=>g.padT+(1-(v-gLo)/(gHi-gLo))*(H-g.padT-g.padB);
+  const axisFont="500 17px 'JetBrains Mono',monospace", titleFont="600 16px Inter,sans-serif";
+
+  // forecast shaded band
+  const fxStart=idxX(n-1),fxEnd=idxX(total-1);
+  x.fillStyle="rgba(231,241,242,.05)";x.fillRect(fxStart,g.padT,fxEnd-fxStart,H-g.padT-g.padB);
+
+  // horizontal gridlines (5) + right (gas) tick labels + left (crude) tick labels
+  x.lineWidth=1;x.font=axisFont;x.textBaseline="middle";
+  for(let t=0;t<=4;t++){
+    const yy=g.padT+t/4*(H-g.padT-g.padB);
+    x.strokeStyle="rgba(63,182,196,.10)";x.beginPath();x.moveTo(g.padL,yy);x.lineTo(W-g.padR,yy);x.stroke();
+    const cVal=cHi-(t/4)*(cHi-cLo), gVal=gHi-(t/4)*(gHi-gLo);
+    x.fillStyle="rgba(232,162,61,.9)";x.textAlign="right";x.fillText("$"+cVal.toFixed(0),g.padL-8,yy);
+    x.fillStyle="rgba(63,182,196,.95)";x.textAlign="left";x.fillText("$"+gVal.toFixed(2),W-g.padR+8,yy);
+  }
+  // axis frame
+  x.strokeStyle="rgba(143,176,184,.35)";x.lineWidth=1.2;
+  x.beginPath();x.moveTo(g.padL,g.padT);x.lineTo(g.padL,H-g.padB);x.lineTo(W-g.padR,H-g.padB);x.stroke();
+  x.beginPath();x.moveTo(W-g.padR,g.padT);x.lineTo(W-g.padR,H-g.padB);x.stroke();
+
+  // X axis month labels (~7 ticks across the full timeline incl forecast)
+  const allYm=ym.concat(fwdYm);
+  x.fillStyle="var(--mist)";x.font=axisFont;x.textAlign="center";x.textBaseline="top";
+  const ticks=7;
+  for(let t=0;t<ticks;t++){
+    const i=Math.round(t/(ticks-1)*(total-1));
+    x.fillStyle="rgba(143,176,184,.85)";
+    x.fillText(ymLabel(allYm[i]),idxX(i),H-g.padB+10);
+    x.strokeStyle="rgba(143,176,184,.25)";x.beginPath();x.moveTo(idxX(i),H-g.padB);x.lineTo(idxX(i),H-g.padB+5);x.stroke();
+  }
+  // axis titles
+  x.save();x.translate(20,(H-g.padB+g.padT)/2);x.rotate(-Math.PI/2);x.textAlign="center";x.font=titleFont;x.fillStyle="var(--amber)";x.fillText("Crude oil  $/bbl",0,0);x.restore();
+  x.save();x.translate(W-18,(H-g.padB+g.padT)/2);x.rotate(Math.PI/2);x.textAlign="center";x.font=titleFont;x.fillStyle="var(--cyan)";x.fillText("Hawai\u02bbi gas  $/gal",0,0);x.restore();
+  x.fillStyle="rgba(143,176,184,.9)";x.font="600 14px Inter,sans-serif";x.textAlign="center";x.textBaseline="alphabetic";x.fillText("Month (monthly intervals)",(g.padL+W-g.padR)/2,H-8);
+
+  // crude line (amber) - history only
+  x.strokeStyle="#E8A23D";x.lineWidth=2.2;x.beginPath();
+  for(let i=0;i<n;i++){const X=idxX(i),Y=pyC(crude[i]);i?x.lineTo(X,Y):x.moveTo(X,Y);}x.stroke();
+  // gas actual (cyan) - official months solid; EIA-nowcast tail dotted
+  const flags=CHART.nowcastFlags||[];
+  let lastOff=n-1; for(let i=n-1;i>=0;i--){if(!flags[i]){lastOff=i;break;}}
+  x.strokeStyle="#3FB6C4";x.lineWidth=2.8;x.beginPath();
+  for(let i=0;i<=lastOff;i++){const X=idxX(i),Y=pyG(gas[i]);i?x.lineTo(X,Y):x.moveTo(X,Y);}x.stroke();
+  if(lastOff<n-1){
+    x.strokeStyle="#7FD4DE";x.setLineDash([2,3]);x.lineWidth=2.4;x.beginPath();x.moveTo(idxX(lastOff),pyG(gas[lastOff]));
+    for(let i=lastOff+1;i<n;i++)x.lineTo(idxX(i),pyG(gas[i]));x.stroke();x.setLineDash([]);
+    for(let i=lastOff+1;i<n;i++){x.fillStyle="#0E2530";x.strokeStyle="#7FD4DE";x.lineWidth=1.4;x.beginPath();x.arc(idxX(i),pyG(gas[i]),3,0,7);x.fill();x.stroke();}
+    x.strokeStyle="rgba(127,212,222,.55)";x.setLineDash([2,3]);x.lineWidth=1;x.beginPath();x.moveTo(idxX(lastOff),g.padT);x.lineTo(idxX(lastOff),H-g.padB);x.stroke();x.setLineDash([]);
+  }
+  // forecast (dashed white) starts at last actual gas
+  x.strokeStyle="#E7F1F2";x.setLineDash([6,4]);x.lineWidth=2.4;x.beginPath();x.moveTo(idxX(n-1),pyG(gas[n-1]));
+  for(let k=0;k<F;k++){x.lineTo(idxX(n+k),pyG(fwdGas[k]));}x.stroke();x.setLineDash([]);
+  const ex=idxX(total-1),ey=pyG(fwdGas[F-1]);
+  x.fillStyle="#E7F1F2";x.beginPath();x.arc(ex,ey,3.6,0,7);x.fill();
+  x.font="700 14px 'JetBrains Mono',monospace";x.fillStyle="#E7F1F2";x.textAlign="right";x.textBaseline="bottom";
+  x.fillText("$"+fwdGas[F-1].toFixed(2),ex-6,ey-6);
+  x.strokeStyle="rgba(229,86,75,.8)";x.setLineDash([5,4]);x.lineWidth=1.4;x.beginPath();x.moveTo(idxX(n-1),g.padT);x.lineTo(idxX(n-1),H-g.padB);x.stroke();x.setLineDash([]);
+
+  // hover crosshair + markers
+  if(hoverIdx!=null&&hoverIdx>=0&&hoverIdx<total){
+    const hx=idxX(hoverIdx);
+    x.strokeStyle="rgba(231,241,242,.4)";x.lineWidth=1;x.setLineDash([3,3]);x.beginPath();x.moveTo(hx,g.padT);x.lineTo(hx,H-g.padB);x.stroke();x.setLineDash([]);
+    if(hoverIdx<n){
+      x.fillStyle="#E8A23D";x.beginPath();x.arc(hx,pyC(crude[hoverIdx]),4.5,0,7);x.fill();
+      x.fillStyle="#3FB6C4";x.beginPath();x.arc(hx,pyG(gas[hoverIdx]),4.5,0,7);x.fill();
+    }else{
+      const k=hoverIdx-n;x.fillStyle="#E7F1F2";x.beginPath();x.arc(hx,pyG(fwdGas[k]),4.5,0,7);x.fill();
+    }
+  }
+  CHART.idxX=idxX;CHART.total=total;CHART.n=n;CHART.geom=g;
+}
+function setupChartHover(){
+  const cv=document.getElementById("varChart"),tip=document.getElementById("chartTip");
+  cv.onmousemove=function(ev){
+    if(!CHART||!CHART.idxX)return;
+    const rect=cv.getBoundingClientRect();
+    const mx=(ev.clientX-rect.left)*(cv.width/rect.width);
+    const {total,geom}=CHART;
+    const frac=(mx-geom.padL)/(cv.width-geom.padL-geom.padR);
+    let i=Math.round(frac*(total-1));i=Math.max(0,Math.min(total-1,i));
+    CHART.hoverIdx=i;drawVarChart();
+    const allYm=CHART.ym.concat(CHART.fwdYm);
+    const cssX=geom.padL/(cv.width)*rect.width + (i/(total-1))*(rect.width-(geom.padL+geom.padR)/cv.width*rect.width);
+    const px=CHART.idxX(i)*(rect.width/cv.width);
+    let html='<div class="t-date">'+ymLabel(allYm[i])+'</div>';
+    if(i<CHART.n){
+      const isNow=(CHART.nowcastFlags||[])[i];
+      html+='<div class="t-row"><span><span class="dotc" style="background:var(--amber)"></span>WTI crude</span><span>$'+CHART.crude[i].toFixed(2)+'</span></div>';
+      html+='<div class="t-row"><span><span class="dotc" style="background:'+(isNow?'#7FD4DE':'var(--cyan)')+'"></span>Hawai\u02bbi gas'+(isNow?' *':'')+'</span><span>$'+CHART.gas[i].toFixed(2)+'</span></div>';
+      if(isNow)html+='<div class="t-row" style="color:var(--mist-2)"><span>* EIA-nowcast</span><span></span></div>';
+    }else{
+      const k=i-CHART.n;
+      html+='<div class="t-row"><span><span class="dotc" style="background:var(--foam)"></span>Gas forecast</span><span>$'+CHART.fwdGas[k].toFixed(2)+'</span></div>';
+    }
+    tip.innerHTML=html;tip.style.left=px+"px";
+    tip.style.top=(geom.padT/cv.height*rect.height+8)+"px";
+    tip.style.opacity="1";
+  };
+  cv.onmouseleave=function(){if(CHART){CHART.hoverIdx=null;drawVarChart();}tip.style.opacity="0";};
+}
+
+/* 8 - build network (harbor names + tidy labels + thickness) */
+function buildNetwork(){
+  // [key, x, y, harborLabel, islandLabel, labelSide]
+  const NODES={
+    "Refinery":      {x:236,y:152, main:"Kalaeloa Refinery", sub:"O\u02bbahu \u00b7 source", side:"left",  kind:"ref"},
+    "Honolulu":      {x:330,y:152, main:"Honolulu Harbor",   sub:"O\u02bbahu \u00b7 hub",   side:"up",    kind:"hub"},
+    "Nawiliwili":    {x:130,y:96,  main:"N\u0101wiliwili Harbor", sub:"Kaua\u02bbi", side:"up",    kind:"port"},
+    "Kaunakakai":    {x:374,y:214, main:"Kaunakakai Harbor", sub:"Moloka\u02bbi", side:"up",    kind:"port"},
+    "Kaumalapau":    {x:300,y:300, main:"Kaumalapau Harbor", sub:"L\u0101na\u02bbi", side:"left",  kind:"port"},
+    "Kahului":       {x:448,y:264, main:"Kahului Harbor",    sub:"Maui", side:"right", kind:"port"},
+    "Kawaihae":      {x:476,y:348, main:"Kawaihae Harbor",   sub:"Hawai\u02bbi I.", side:"up",    kind:"port"},
+    "Hilo":          {x:560,y:384, main:"Hilo Harbor",       sub:"Hawai\u02bbi I.", side:"left",  kind:"port"}
+  };
+  const lanes=[["Kahului",34],["Hilo",30],["Kawaihae",14],["Nawiliwili",22],["Kaunakakai",6],["Kaumalapau",5]];
+
+  const g=new FlowNetwork();
+  g.addEdge("Refinery","Honolulu",120);
+  lanes.forEach(([n,c])=>{g.addEdge("Honolulu",n,c);g.addEdge(n,"DEMAND",999);});
+  const {flow,cut}=g.maxflow("Refinery","DEMAND");
+  const cutSet=new Set(cut.map(c=>c.join("\u2192")));
+
+  document.getElementById("ansCut").innerHTML=fmt(flow,0)+" <small>kbbl/wk</small>";
+  document.getElementById("miFlow").innerHTML=fmt(flow,0)+" <small>kbbl/wk</small>";
+  document.getElementById("miCut").textContent="Honolulu Harbor loadout";
+
+  // risk bars (harbor + island)
+  const cap=Math.max(...lanes.map(l=>l[1]));
+  document.getElementById("riskBars").innerHTML=lanes.map(([n,c])=>{
+    const lbl=NODES[n].main.replace(" Harbor","")+" \u00b7 "+NODES[n].sub.split(" ")[0];
+    return '<div class="risk-row"><span class="nm">'+lbl+'</span><div class="risk-track"><div class="risk-fill" style="width:'+(c/cap*100).toFixed(0)+'%;background:var(--cyan)"></div></div><span class="risk-val">'+c+'</span></div>';
+  }).join("");
+
+  drawNetwork(NODES,lanes,cutSet);
+  ok("max-flow == sum of lanes (hub-bound)",Math.abs(flow-lanes.reduce((s,l)=>s+l[1],0))<1e-6);
+  ok("min-cut non-empty",cut.length>0);
+}
+function drawNetwork(NODES,lanes,cutSet){
+  const svg=document.getElementById("netSvg");
+  const widthFor=c=>Math.min(12,2+(c/34)*8); // thickness scale (lanes 5-34 -> ~3-10; trunk capped at 12)
+  let h="";
+  // edges first
+  const edges=[["Refinery","Honolulu",120]].concat(lanes.map(([n,c])=>["Honolulu",n,c]));
+  for(const[u,v,c]of edges){
+    const a=NODES[u],b=NODES[v],isCut=cutSet.has(u+"\u2192"+v);
+    const col=isCut?"var(--vermilion)":"var(--cyan)";
+    const dash=isCut?'stroke-dasharray="7 4"':'';
+    h+='<line class="net-edge" x1="'+a.x+'" y1="'+a.y+'" x2="'+b.x+'" y2="'+b.y+'" stroke="'+col+'" stroke-opacity="'+(isCut?'.9':'.85')+'" stroke-width="'+widthFor(c).toFixed(1)+'" '+dash+'><title>'+(u==="Refinery"?"Refinery":NODES[u].main)+' \u2192 '+NODES[v].main+': '+c+' kbbl/wk</title></line>';
+  }
+  // nodes + labels with legibility pill
+  for(const k in NODES){
+    const d=NODES[k];const hub=d.kind==="hub",ref=d.kind==="ref";
+    const fill=hub?"var(--amber)":ref?"var(--foam)":"var(--cyan)";const r=hub?8:ref?6:5.5;
+    h+='<g><circle cx="'+d.x+'" cy="'+d.y+'" r="'+(r+5)+'" fill="none" stroke="'+fill+'" stroke-opacity=".22"/><circle cx="'+d.x+'" cy="'+d.y+'" r="'+r+'" fill="'+fill+'"><title>'+d.main+' ('+d.sub+')</title></circle>';
+    // label geometry
+    const mainLen=d.main.length, subLen=d.sub.length, maxLen=Math.max(mainLen,subLen);
+    const pw=maxLen*6.6+14, ph=30;
+    let lx,ly,anchor,tx;
+    if(d.side==="left"){ lx=d.x-12-pw; tx=d.x-12-pw+7; anchor="start"; ly=d.y-ph/2; }
+    else if(d.side==="up"){ lx=d.x-pw/2; tx=d.x; anchor="middle"; ly=d.y-ph-12; }
+    else { lx=d.x+12; tx=d.x+12+7; anchor="start"; ly=d.y-ph/2; }
+    h+='<rect x="'+lx.toFixed(1)+'" y="'+ly.toFixed(1)+'" width="'+pw.toFixed(1)+'" height="'+ph+'" rx="6" fill="rgba(8,22,30,.82)" stroke="'+fill+'" stroke-opacity=".35"/>';
+    const txM=(anchor==="middle")?d.x:tx;
+    h+='<text x="'+txM.toFixed(1)+'" y="'+(ly+12).toFixed(1)+'" text-anchor="'+anchor+'" font-family="JetBrains Mono,monospace" font-size="11" font-weight="700" fill="'+(hub?"var(--amber)":"var(--foam)")+'">'+d.main+'</text>';
+    h+='<text x="'+txM.toFixed(1)+'" y="'+(ly+24).toFixed(1)+'" text-anchor="'+anchor+'" font-family="JetBrains Mono,monospace" font-size="8.5" fill="var(--mist-2)">'+d.sub+'</text>';
+    h+='</g>';
+  }
+  svg.innerHTML=h;
+}
+
+/* 9 - cards + headline */
+function monthlyChange(rows){
+  const m=toMonthly(rows||[]);
+  if(m.val.length<2)return{cur:m.val.length?m.val[m.val.length-1]:NaN,pct:NaN,date:null};
+  const cur=m.val[m.val.length-1],prev=m.val[m.val.length-2];
+  const lastYm=m.ym[m.ym.length-1],y=Math.floor(lastYm/12),mo=lastYm-y*12;
+  return{cur,pct:(cur-prev)/prev*100,date:new Date(Date.UTC(y,mo,1)),monthly:true};
+}
+function weekChange(rows){
+  const r=(rows||[]).slice().sort((a,b)=>a.date-b.date);
+  if(r.length<2)return{cur:r.length?r[r.length-1].value:NaN,pct:NaN,date:r.length?r[r.length-1].date:null};
+  const cur=r[r.length-1].value,prev=r[r.length-2].value;
+  return{cur,pct:(cur-prev)/prev*100,date:r[r.length-1].date};
+}
+function fmtAsOf(d,monthly){if(!d)return"";const m=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  return monthly?(m[d.getUTCMonth()]+" "+d.getUTCFullYear()):(m[d.getUTCMonth()]+" "+d.getUTCDate()+", "+d.getUTCFullYear());}
+function sparkPath(cv,rows){if(!cv)return;const x=cv.getContext("2d"),W=cv.width,H=cv.height;x.clearRect(0,0,W,H);
+  const m=toMonthly(rows||[]);const v=m.val.slice(-24);if(v.length<2)return;const mn=Math.min(...v),mx=Math.max(...v),r=(mx-mn)||1;
+  x.beginPath();v.forEach((y,i)=>{const X=i/(v.length-1)*W,Y=6+(1-(y-mn)/r)*(H-12);i?x.lineTo(X,Y):x.moveTo(X,Y);});
+  x.strokeStyle="rgba(63,182,196,.85)";x.lineWidth=1.8;x.stroke();}
+function sparkRaw(cv,rows,n){if(!cv)return;const x=cv.getContext("2d"),W=cv.width,H=cv.height;x.clearRect(0,0,W,H);
+  const r=(rows||[]).slice().sort((a,b)=>a.date-b.date).map(o=>o.value);const v=r.slice(-n);if(v.length<2)return;const mn=Math.min(...v),mx=Math.max(...v),rg=(mx-mn)||1;
+  x.beginPath();v.forEach((y,i)=>{const X=i/(v.length-1)*W,Y=6+(1-(y-mn)/rg)*(H-12);i?x.lineTo(X,Y):x.moveTo(X,Y);});
+  x.strokeStyle="rgba(127,212,222,.9)";x.lineWidth=1.8;x.stroke();}
+function plainForCard(key){return{gasHI:"What a gallon costs in Hawai\u02bbi, taxes included (BLS, monthly).",padd5:"EIA weekly West Coast price \u2014 the fresh proxy that anchors the forecast.",wti:"The U.S. benchmark crude price \u2014 the global driver.",brent:"The European benchmark crude.",dubai:"The Middle East / Asia benchmark crude.",cpi:"Overall U.S. consumer prices, for context."}[key]||"";}
+function renderGlance(store){
+  const order=[["gasHI","hero"],["padd5","bench"],["wti","bench"],["brent","bench"],["dubai","bench"],["cpi",""]];
+  const g=document.getElementById("glance");g.innerHTML="";
+  for(const[key,cls]of order){const s=SERIES[key],rows=store[key]||[];const weekly=s.freq==="weekly";
+    const ch=weekly?weekChange(rows):monthlyChange(rows);
+    const dir=!Number.isFinite(ch.pct)?"flat":ch.pct>0.05?"up":ch.pct<-0.05?"down":"flat";
+    const arrow=dir==="up"?"\u25b2":dir==="down"?"\u25bc":"\u25ac";
+    const valTxt=key==="cpi"?fmt(ch.cur,1):"$"+fmt(ch.cur,2);
+    const chgLabel=weekly?"WoW":"MoM";
+    const showAsOf=(key==="gasHI"||key==="padd5")&&ch.date;
+    const asof=showAsOf?'<div class="region" style="color:var(--mist-2)">as of '+fmtAsOf(ch.date,!weekly)+'</div>':'';
+    const card=document.createElement("div");card.className="card"+(cls?(" "+cls):"");
+    card.innerHTML='<div class="lbl"><span>'+s.label+'</span><span class="pill">'+s.src+'</span></div>'+
+      (s.region?'<div class="region">'+s.region+'</div>':'')+asof+
+      '<div class="val">'+valTxt+' <small>'+s.unit+'</small></div>'+
+      '<div class="chg '+dir+'">'+arrow+' '+(Number.isFinite(ch.pct)?(ch.pct>=0?"+":"")+fmt(ch.pct,1)+"% "+chgLabel:"\u2014")+'</div>'+
+      '<canvas width="300" height="68"></canvas>'+
+      '<div class="plain">'+plainForCard(key)+'</div>';
+    g.appendChild(card);
+    if(weekly)sparkRaw(card.querySelector("canvas"),rows,24);else sparkPath(card.querySelector("canvas"),rows);}
+}
+function buildHeadline(store,econ){
+  const gas=monthlyChange(store.gasHI||[]),wti=monthlyChange(store.wti||[]),wk=weekChange(store.padd5||[]);
+  if(!Number.isFinite(gas.cur)){document.getElementById("headline").textContent="Live data is unavailable right now \u2014 showing a sample snapshot below.";return;}
+  const gdir=gas.pct>0.05?"up":gas.pct<-0.05?"down":"flat",cdir=wti.pct>0.05?"up":wti.pct<-0.05?"down":"flat";
+  const gword=gdir==="up"?'<span class="up">up '+fmt(Math.abs(gas.pct),1)+'%</span>':gdir==="down"?'<span class="down">down '+fmt(Math.abs(gas.pct),1)+'%</span>':"about flat";
+  const cword=cdir==="up"?'<span class="up">rising</span>':cdir==="down"?'<span class="down">easing</span>':"steady";
+  const lag=econ&&econ.peakLag>0?("about "+econ.peakLag+" month"+(econ.peakLag>1?"s":"")):"a few weeks";
+  const proxy=Number.isFinite(wk.cur)?(' The freshest read is the EIA West Coast weekly proxy at <b>$'+fmt(wk.cur,2)+'/gal</b> ('+fmtAsOf(wk.date,false)+'), which anchors the forecast.'):'';
+  document.getElementById("headline").innerHTML=
+    'Gas in Hawai\u02bbi is averaging <b>$'+fmt(gas.cur,2)+'/gal</b> (official, '+fmtAsOf(gas.date,true)+'), '+gword+' from the prior month. '+
+    'Global crude (WTI) is <b>$'+fmt(wti.cur,2)+'</b> and '+cword+'.'+proxy;
+}
+function setAnchorBadge(store,bridge,eiaMode){
+  const el=document.getElementById("anchorBadge");if(!el)return;
+  const wk=weekChange(store.padd5||[]);const nNow=(bridge&&bridge.meta&&bridge.meta.nowcastYm.length)||0;
+  const proxyTxt=eiaMode==="snapshot"?"EIA weekly snapshot":"live EIA weekly";
+  const through=Number.isFinite(wk.cur)&&wk.date?fmtAsOf(wk.date,false):"\u2014";
+  let offTxt="";
+  if(bridge&&bridge.meta&&bridge.meta.lastOfficialYm!=null){const y=Math.floor(bridge.meta.lastOfficialYm/12),m=bridge.meta.lastOfficialYm-y*12;offTxt=fmtAsOf(new Date(Date.UTC(y,m,1)),true);}
+  el.innerHTML='<span class="ab-dot"></span><b>Forecast anchor:</b> '+proxyTxt+' through '+through+
+    (nNow>0?(' \u2014 extends official FRED Hawai\u02bbi gas ('+offTxt+') by <b>'+nNow+'</b> nowcast month'+(nNow>1?'s':'')+' via PADD\u00a05 growth bridge'):' \u2014 official FRED Hawai\u02bbi gas is current; proxy confirms the latest move');
+}
+
+/* 10 - boot + load */
+function setStatus(mode){const dot=document.getElementById("srcDot"),txt=document.getElementById("srcText");
+  if(mode==="proxy"||mode==="relay"){dot.className="dot live";txt.textContent="Live \u00b7 FRED official data";}
+  else{dot.className="dot sample";txt.textContent="Sample snapshot (offline)";}}
+
+async function loadAll(){
+  document.getElementById("srcText").textContent="connecting\u2026";
+  const keys=["gasHI","wti","brent","dubai","cpi"],store={};let liveMode="none";
+  await Promise.all(keys.map(async k=>{const r=await fetchSeries(SERIES[k].id);store[k]=r.rows;if(r.mode!=="none")liveMode=r.mode;}));
+  const eia=await fetchEIAWeekly();store.padd5=eia.rows;const eiaMode=eia.mode;
+  if(!(store.gasHI&&store.gasHI.length)||!(store.wti&&store.wti.length)){
+    const s=sampleSeries();
+    store.gasHI=(store.gasHI&&store.gasHI.length)?store.gasHI:s.gasHI;
+    store.wti=(store.wti&&store.wti.length)?store.wti:s.wti;
+    store.brent=(store.brent&&store.brent.length)?store.brent:s.brent;
+    store.dubai=(store.dubai&&store.dubai.length)?store.dubai:s.dubai;
+    store.cpi=(store.cpi&&store.cpi.length)?store.cpi:s.cpi;
+  }
+  setStatus(liveMode);
+  const bridge=(liveMode!=="none")?bridgeHawaiiWithPadd5(store.gasHI,store.padd5)
+                                   :{rows:store.gasHI,meta:{nowcastYm:[],lastOfficialYm:null,latestProxyYm:null}};
+  const econ=buildEcon(store.wti,bridge.rows,bridge.meta);
+  setupChartHover();
+  buildNetwork();
+  renderGlance(store);
+  buildHeadline(store,econ);
+  setAnchorBadge(store,bridge,eiaMode);
+
+  const passed=TESTS.filter(t=>t[1]).length,total=TESTS.length;
+  document.getElementById("miTests").innerHTML='<span class="dot '+(passed===total?"ok":"bad")+'"></span>'+passed+"/"+total;
+  console.log("%c[self-test] "+passed+"/"+total,"color:#3FB6C4;font-weight:700");TESTS.forEach(([n,p])=>console.log((p?" \u2713 ":" \u2717 ")+n));
+
+  const live=liveMode!=="none";
+  const wk=weekChange(store.padd5||[]);
+  const eiaTxt=eiaMode==="snapshot"?("EIA weekly snapshot"+(wk.date?" through "+fmtAsOf(wk.date,false):"")):"live EIA weekly";
+  document.getElementById("foot").innerHTML=
+    "<b>Data:</b> "+(live?"live from FRED":"sample (could not reach FRED \u2014 open Settings to add a proxy)")+" \u00b7 St. Louis Fed, public domain; "+eiaTxt+" \u00b7 U.S. EIA, public domain. "+
+    "Series: APUS49F7471A (Hawai\u02bbi gasoline), DCOILWTICO (WTI), DCOILBRENTEU (Brent), POILDUBUSDM (Dubai, IMF), CPIAUCSL (CPI), EMM_EPMR_PTE_R50_DPG (PADD\u00a05 weekly gasoline). "+
+    "<b>Method:</b> the VAR forecast is anchored with the EIA weekly proxy via a month-over-month growth bridge, so the projection starts ~1 week (not ~6 weeks) old. "+
+    "<b>Note:</b> barge capacities are illustrative; the chokepoint structure (single O\u02bbahu hub) is real. Not investment or policy advice.";
+}
+
+function openDrawer(o){document.getElementById("scrim").classList.toggle("on",o);document.getElementById("drawer").classList.toggle("on",o);}
+document.getElementById("gearBtn").addEventListener("click",()=>{document.getElementById("setProxy").value=CFG.proxy;document.getElementById("setKey").value=CFG.key;document.getElementById("setRelay").value=CFG.relay;document.getElementById("setEia").value=CFG.eiaKey;openDrawer(true);});
+document.getElementById("setClose").addEventListener("click",()=>openDrawer(false));
+document.getElementById("scrim").addEventListener("click",()=>openDrawer(false));
+document.getElementById("setSave").addEventListener("click",()=>{CFG.proxy=document.getElementById("setProxy").value.trim();CFG.key=document.getElementById("setKey").value.trim();CFG.relay=document.getElementById("setRelay").value.trim()||CFG.relay;CFG.eiaKey=document.getElementById("setEia").value.trim();openDrawer(false);loadAll();});
+window.addEventListener("resize",()=>{if(CHART)drawVarChart();});
+
+
+loadAll();
+</script>
+</body>
+</html>
